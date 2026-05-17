@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; background: #f0f2f5; color: #1d1d1f; }
+.header { background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); color: #fff; padding: 24px 32px; }
+.header h1 { font-size: 22px; font-weight: 600; }
+.header p { margin-top: 4px; opacity: 0.65; font-size: 13px; }
+
+.tabs { display: flex; gap: 0; background: #fff; border-bottom: 1px solid #e0e0e0; padding: 0 32px; }
+.tab { padding: 14px 24px; cursor: pointer; border: none; background: none; font-size: 14px; font-weight: 500; color: #666; border-bottom: 2px solid transparent; transition: all 0.2s; }
+.tab:hover { color: #1a1a2e; }
+.tab.active { color: #0f3460; border-bottom-color: #0f3460; }
+
+.content { max-width: 1400px; margin: 0 auto; padding: 24px 32px; }
+.panel { display: none; }
+.panel.active { display: block; }
+
+/* Stats cards */
+.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.stat-card { background: #fff; border-radius: 10px; padding: 20px 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+.stat-card .label { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
+.stat-card .value { font-size: 28px; font-weight: 700; color: #1a1a2e; margin-top: 4px; }
+
+/* Chart container */
+.chart-container { background: #fff; border-radius: 10px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); margin-bottom: 24px; }
+.chart-container h3 { font-size: 15px; margin-bottom: 16px; color: #333; }
+.chart-wrapper { max-height: 350px; }
+.chart-wrapper canvas { max-height: 350px; }
+
+/* Table */
+.table-container { background: #fff; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); overflow: hidden; }
+.table-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid #f0f0f0; }
+.table-header h3 { font-size: 15px; color: #333; }
+.search-input { padding: 8px 14px; border: 1px solid #d0d0d0; border-radius: 6px; font-size: 13px; width: 280px; outline: none; }
+.search-input:focus { border-color: #0f3460; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; padding: 12px 24px; font-size: 11px; font-weight: 600; color: #888; text-transform: uppercase; letter-spacing: 0.5px; background: #fafafa; border-bottom: 1px solid #e0e0e0; }
+td { padding: 12px 24px; font-size: 13px; border-bottom: 1px solid #f5f5f5; }
+tr:hover td { background: #fafbff; }
+
+/* Tags */
+.tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 500; margin: 2px; }
+.tag-blue { background: #e8f0fe; color: #1967d2; }
+.tag-green { background: #e6f4ea; color: #137333; }
+.tag-orange { background: #fef7e0; color: #b06000; }
+
+.clickable { color: #0f3460; cursor: pointer; text-decoration: none; }
+.clickable:hover { text-decoration: underline; }
+
+.pagination { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 16px; font-size: 13px; }
+.pagination button { padding: 6px 14px; border: 1px solid #d0d0d0; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+.pagination button:disabled { opacity: 0.4; cursor: default; }
+.pagination span { color: #666; }
+
+/* Modal */
+.modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.4); z-index: 100; justify-content: center; align-items: flex-start; padding-top: 40px; overflow-y: auto; }
+.modal-overlay.open { display: flex; }
+.modal { background: #fff; border-radius: 12px; max-width: 900px; width: 95%; max-height: 85vh; overflow-y: auto; box-shadow: 0 8px 40px rgba(0,0,0,0.2); }
+.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 20px 24px; border-bottom: 1px solid #e0e0e0; position: sticky; top: 0; background: #fff; z-index: 1; }
+.modal-header h3 { font-size: 16px; }
+.modal-close { width: 32px; height: 32px; border-radius: 50%; border: 1px solid #d0d0d0; background: #fff; cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+.modal-close:hover { background: #f5f5f5; }
+.modal-body { padding: 24px; }
+.modal-section { margin-bottom: 20px; }
+.modal-section h4 { font-size: 13px; color: #888; text-transform: uppercase; margin-bottom: 8px; letter-spacing: 0.5px; }
+.modal-section .text { background: #f8f9fa; border-radius: 8px; padding: 14px 18px; font-size: 13px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; max-height: 300px; overflow-y: auto; }
+.meta-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.meta-item { background: #f8f9fa; border-radius: 6px; padding: 8px 12px; }
+.meta-item .k { font-size: 10px; color: #888; text-transform: uppercase; }
+.meta-item .v { font-size: 13px; color: #333; margin-top: 2px; word-break: break-word; }
+
+/* Query list item */
+.query-item { background: #fff; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); margin-bottom: 16px; overflow: hidden; }
+.query-item-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; cursor: pointer; }
+.query-item-header:hover { background: #fafbff; }
+.query-item-header .q { font-size: 14px; font-weight: 500; color: #1a1a2e; flex: 1; }
+.query-item-meta { display: flex; gap: 12px; align-items: center; }
+.query-item-body { display: none; padding: 0 24px 24px; border-top: 1px solid #f0f0f0; }
+.query-item.open .query-item-body { display: block; }
+.query-item.open .query-item-header { border-bottom: 1px solid #f0f0f0; }
+.expand-icon { font-size: 12px; color: #888; transition: transform 0.2s; }
+.query-item.open .expand-icon { transform: rotate(180deg); }
+
+.answer-block { background: #f0f7f0; border-left: 3px solid #137333; border-radius: 0 8px 8px 0; padding: 16px 20px; font-size: 13px; line-height: 1.8; white-space: pre-wrap; }
+
+.empty { text-align: center; padding: 48px; color: #999; font-size: 14px; }
+.loading { text-align: center; padding: 32px; color: #888; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>RAG System Dashboard</h1>
+  <p>Ingestion Chunk Visualization & Query Record Explorer</p>
+</div>
+
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('chunks')">📦 Chunks Overview</button>
+  <button class="tab" onclick="switchTab('queries')">🔍 Query Records</button>
+</div>
+
+<div class="content">
+
+  <!-- ======================================================================
+       CHUNKS PANEL
+       ====================================================================== -->
+  <div id="panel-chunks" class="panel active">
+    <div class="stats-row" id="chunk-stats"></div>
+    <div class="chart-container">
+      <h3>Chunks per File</h3>
+      <div class="chart-wrapper"><canvas id="chunkChart"></canvas></div>
+    </div>
+    <div class="table-container">
+      <div class="table-header">
+        <h3>Chunk List — <span id="chunk-doc-label">Select a bar above</span></h3>
+        <input class="search-input" id="chunk-search" placeholder="Search in content, summary, keywords..." oninput="loadChunks(1)">
+      </div>
+      <table>
+        <thead><tr><th style="width:60px">#</th><th>Chunk ID</th><th style="width:100px">Section</th><th>Preview</th></tr></thead>
+        <tbody id="chunk-tbody"></tbody>
+      </table>
+      <div class="pagination" id="chunk-pagination"></div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       QUERIES PANEL
+       ====================================================================== -->
+  <div id="panel-queries" class="panel">
+    <div class="stats-row" id="query-stats"></div>
+    <div id="query-list"></div>
+  </div>
+
+</div>
+
+<!-- ======================================================================
+     CHUNK DETAIL MODAL
+     ====================================================================== -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modal-title">Chunk Detail</h3>
+      <button class="modal-close" onclick="closeModal()">&times;</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<script>
+// ============================================================================
+// State
+// ============================================================================
+let currentDocId = null;
+let currentPage = 1;
+let chunkChart = null;
+
+// ============================================================================
+// Tab switching
+// ============================================================================
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelector(`.tab:nth-child(${name === 'chunks' ? 1 : 2})`).classList.add('active');
+  document.getElementById(`panel-${name}`).classList.add('active');
+  if (name === 'chunks' && !currentDocId) initChunks();
+  if (name === 'queries') initQueries();
+}
+
+// ============================================================================
+// Chunks
+// ============================================================================
+async function initChunks() {
+  const resp = await fetch('/api/chunks/stats');
+  const data = await resp.json();
+
+  // Stats cards
+  document.getElementById('chunk-stats').innerHTML = `
+    <div class="stat-card"><div class="label">Total Files</div><div class="value">${data.total_files}</div></div>
+    <div class="stat-card"><div class="label">Total Chunks</div><div class="value">${data.total_chunks}</div></div>
+    <div class="stat-card"><div class="label">Avg Chunks / File</div><div class="value">${data.avg_chunks_per_file}</div></div>
+  `;
+
+  // Bar chart
+  const ctx = document.getElementById('chunkChart').getContext('2d');
+  if (chunkChart) chunkChart.destroy();
+  const colors = data.files.map((_, i) => `hsla(${220 + i * 30}, 60%, 55%, 0.75)`);
+  chunkChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: data.files.map(f => f.doc_id),
+      datasets: [{ label: 'Chunks', data: data.files.map(f => f.chunk_count), backgroundColor: colors, borderRadius: 6 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      onClick: (_, elements) => {
+        if (elements.length > 0) {
+          const idx = elements[0].index;
+          selectFile(data.files[idx].doc_id);
+        }
+      },
+      scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } }, x: { ticks: { maxRotation: 30, font: { size: 11 } } } }
+    }
+  });
+
+  // Auto-select first file
+  if (data.files.length > 0) selectFile(data.files[0].doc_id);
+}
+
+function selectFile(docId) {
+  currentDocId = docId;
+  currentPage = 1;
+  document.getElementById('chunk-doc-label').textContent = docId;
+  document.getElementById('chunk-search').value = '';
+  loadChunks(1);
+}
+
+async function loadChunks(page) {
+  if (!currentDocId) return;
+  currentPage = page;
+  const q = document.getElementById('chunk-search').value.trim();
+  const params = new URLSearchParams({ page, per_page: 20 });
+  if (q) params.set('q', q);
+
+  const resp = await fetch(`/api/chunks/${currentDocId}?${params}`);
+  const data = await resp.json();
+
+  const tbody = document.getElementById('chunk-tbody');
+  if (!data.chunks || data.chunks.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" class="empty">No chunks found</td></tr>';
+    document.getElementById('chunk-pagination').innerHTML = '';
+    return;
+  }
+
+  tbody.innerHTML = data.chunks.map((c, i) => `
+    <tr>
+      <td>${(page - 1) * 20 + i + 1}</td>
+      <td><a class="clickable" onclick="showChunkDetail('${currentDocId}', '${c.id}')">${c.id.substring(0, 18)}…</a></td>
+      <td><span class="tag tag-blue">${escHtml(c.metadata?.section || '-')}</span></td>
+      <td>${escHtml(c._snippet || c.content).substring(0, 120)}…</td>
+    </tr>
+  `).join('');
+
+  document.getElementById('chunk-pagination').innerHTML = `
+    <button onclick="loadChunks(${page - 1})" ${page <= 1 ? 'disabled' : ''}>&laquo; Prev</button>
+    <span>Page ${data.page} / ${data.total_pages} (${data.total} chunks)</span>
+    <button onclick="loadChunks(${page + 1})" ${page >= data.total_pages ? 'disabled' : ''}>Next &raquo;</button>
+  `;
+}
+
+async function showChunkDetail(docId, chunkId) {
+  const resp = await fetch(`/api/chunks/${docId}/${chunkId}`);
+  const c = await resp.json();
+  if (c.error) return;
+
+  document.getElementById('modal-title').textContent = `Chunk: ${c.id.substring(0, 24)}…`;
+  const m = c.metadata || {};
+  document.getElementById('modal-body').innerHTML = `
+    <div class="modal-section">
+      <h4>Content</h4>
+      <div class="text">${escHtml(c.content)}</div>
+    </div>
+    <div class="modal-section">
+      <h4>Metadata</h4>
+      <div class="meta-grid">
+        <div class="meta-item"><div class="k">Source</div><div class="v">${escHtml(m.source || '-')}</div></div>
+        <div class="meta-item"><div class="k">Document</div><div class="v">${escHtml(m.doc_id || '-')}</div></div>
+        <div class="meta-item"><div class="k">Chunk Index</div><div class="v">${m.chunk_index ?? '-'}</div></div>
+        <div class="meta-item"><div class="k">Section</div><div class="v">${escHtml(m.section || '-')}</div></div>
+        <div class="meta-item"><div class="k">Subsection</div><div class="v">${escHtml(m.subsection || '-')}</div></div>
+        <div class="meta-item"><div class="k">Tokens</div><div class="v">${m.token_count ?? '-'}</div></div>
+        <div class="meta-item"><div class="k">Offset</div><div class="v">${m.offset_start ?? '-'} → ${m.offset_end ?? '-'}</div></div>
+        <div class="meta-item"><div class="k">Para Range</div><div class="v">${m.para_range ? m.para_range.join(' → ') : '-'}</div></div>
+      </div>
+    </div>
+    <div class="modal-section"><h4>Summary</h4><div class="text">${escHtml(m.summary || '-')}</div></div>
+    <div class="modal-section"><h4>Keywords</h4><div class="text">${(m.keywords || []).map(k => `<span class="tag tag-green" style="margin:2px">${escHtml(k)}</span>`).join(' ') || '-'}</div></div>
+    <div class="modal-section"><h4>Context</h4><div class="text">${escHtml(m.context || '-')}</div></div>
+  `;
+  document.getElementById('modal').classList.add('open');
+}
+
+function closeModal() { document.getElementById('modal').classList.remove('open'); }
+document.getElementById('modal').addEventListener('click', function(e) { if (e.target === this) closeModal(); });
+
+// ============================================================================
+// Queries
+// ============================================================================
+async function initQueries() {
+  const resp = await fetch('/api/queries');
+  const data = await resp.json();
+
+  const totalChunks = data.records.reduce((s, r) => s + r.retrieval_count, 0);
+  const withRerank = data.records.filter(r => r.rerank_count > 0).length;
+  const withAnswer = data.records.filter(r => r.has_answer).length;
+
+  document.getElementById('query-stats').innerHTML = `
+    <div class="stat-card"><div class="label">Total Queries</div><div class="value">${data.total}</div></div>
+    <div class="stat-card"><div class="label">Avg Retrieved Chunks</div><div class="value">${data.total ? (totalChunks / data.total).toFixed(1) : 0}</div></div>
+    <div class="stat-card"><div class="label">With Rerank</div><div class="value">${withRerank}</div></div>
+    <div class="stat-card"><div class="label">With Answer</div><div class="value">${withAnswer}</div></div>
+  `;
+
+  const list = document.getElementById('query-list');
+  if (data.records.length === 0) {
+    list.innerHTML = '<div class="empty">No query records found</div>';
+    return;
+  }
+
+  list.innerHTML = data.records.map((r, i) => `
+    <div class="query-item" id="q-${i}">
+      <div class="query-item-header" onclick="toggleQuery(${i}, '${r.query_id}')">
+        <div class="q">${escHtml(r.query)}</div>
+        <div class="query-item-meta">
+          <span class="tag tag-blue">${r.retrieval_count} chunks</span>
+          ${r.rerank_count > 0 ? `<span class="tag tag-orange">reranked</span>` : ''}
+          ${r.has_answer ? `<span class="tag tag-green">answer</span>` : ''}
+          <span style="font-size:11px;color:#aaa">${r.elapsed_ms.toFixed(0)}ms</span>
+          <span class="expand-icon">▼</span>
+        </div>
+      </div>
+      <div class="query-item-body" id="q-body-${i}">
+        <div class="loading">Loading…</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function toggleQuery(idx, queryId) {
+  const item = document.getElementById(`q-${idx}`);
+  const body = document.getElementById(`q-body-${idx}`);
+  if (item.classList.contains('open')) {
+    item.classList.remove('open');
+    return;
+  }
+  item.classList.add('open');
+
+  const resp = await fetch(`/api/queries/${queryId}`);
+  const r = await resp.json();
+
+  body.innerHTML = `
+    <div class="modal-section">
+      <h4>Query ID</h4>
+      <div class="text" style="font-size:12px">${r.query_id}</div>
+    </div>
+    <div class="modal-section">
+      <h4>Original Query</h4>
+      <div class="text">${escHtml(r.query)}</div>
+    </div>
+    <div class="modal-section">
+      <h4>Rewritten Query</h4>
+      <div class="text">${escHtml(r.query_rewrite)}</div>
+    </div>
+    <div class="modal-section">
+      <h4>Multi Queries (${r.multi_query.length})</h4>
+      <div class="text">${r.multi_query.map((q, i) => `<strong>[${i + 1}]</strong> ${escHtml(q)}`).join('<br>')}</div>
+    </div>
+    <div class="modal-section">
+      <h4>Retrieval Chunks (${r.retrieval_chunks.length}) — by RRF Score</h4>
+      ${r.retrieval_chunks.slice(0, 10).map((c, i) => `
+        <div style="margin-bottom:8px; padding:10px 14px; background:#f8f9fa; border-radius:6px; font-size:12px">
+          <strong>[${i + 1}]</strong> score=${c.score?.toFixed(4)}
+          <span class="tag tag-blue">bm25=${c.bm25_rank ?? 'N/A'}</span>
+          <span class="tag tag-green">vec=${c.vector_rank ?? 'N/A'}</span>
+          qcnt=${c.query_count}
+          <span class="clickable" onclick="showChunkDetail('${c.metadata?.doc_id || ''}', '${c.chunk_id}')">${c.chunk_id.substring(0, 18)}…</span>
+          <div style="margin-top:4px;color:#666">${escHtml(c.content).substring(0, 150)}…</div>
+        </div>
+      `).join('')}
+      ${r.retrieval_chunks.length > 10 ? `<div style="color:#888;font-size:12px">... and ${r.retrieval_chunks.length - 10} more</div>` : ''}
+    </div>
+    ${r.rerank_chunks.length > 0 ? `
+    <div class="modal-section">
+      <h4>Rerank Chunks (${r.rerank_chunks.length}) — by Rerank Score</h4>
+      ${r.rerank_chunks.map((c, i) => `
+        <div style="margin-bottom:8px; padding:10px 14px; background:#fff8e8; border:1px solid #f0d680; border-radius:6px; font-size:12px">
+          <strong>[${i + 1}]</strong> rerank_score=${c.rerank_score?.toFixed(4)} (retrieval_rank=${c.rerank_index})
+          <span class="clickable" onclick="showChunkDetail('${c.metadata?.doc_id || ''}', '${c.chunk_id}')">${c.chunk_id.substring(0, 18)}…</span>
+          <div style="margin-top:4px;color:#666">${escHtml(c.content).substring(0, 150)}…</div>
+        </div>
+      `).join('')}
+    </div>
+    ` : ''}
+    ${r.answer ? `
+    <div class="modal-section">
+      <h4>Generated Answer</h4>
+      <div class="answer-block">${escHtml(r.answer)}</div>
+    </div>
+    ` : ''}
+    <div class="modal-section" style="font-size:11px;color:#aaa;">
+      Timestamp: ${r.timestamp} &nbsp;|&nbsp; Elapsed: ${r.elapsed_ms?.toFixed(0)}ms
+    </div>
+  `;
+}
+
+// ============================================================================
+// Helpers
+// ============================================================================
+function escHtml(s) {
+  if (!s) return '';
+  const div = document.createElement('div');
+  div.appendChild(document.createTextNode(s));
+  return div.innerHTML;
+}
+
+// Init on load
+initChunks();
+</script>
+
+</body>
+</html>
